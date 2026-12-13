@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Bot,
@@ -25,6 +26,7 @@ import {
 const MAX_STEP = 9;
 
 export default function ArchitectureBoardPage() {
+  const router = useRouter();
   const [step, setStep] = useState(1);
   const [playing, setPlaying] = useState(false);
 
@@ -44,16 +46,18 @@ export default function ArchitectureBoardPage() {
       if (e.key === ' ' || e.key === 'ArrowRight') {
         e.preventDefault();
         setStep((prev) => (prev >= MAX_STEP ? 1 : prev + 1));
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
         e.preventDefault();
         setStep((prev) => (prev <= 1 ? MAX_STEP : prev - 1));
       } else if (e.key.toLowerCase() === 'p') {
         setPlaying((p) => !p);
+      } else if (e.key === 'Escape') {
+        router.back();
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [router]);
 
   const cardClass = (active) =>
     `rounded-xl p-5 border transition-all duration-700 text-left w-full ${
@@ -85,12 +89,24 @@ export default function ArchitectureBoardPage() {
     >
       {/* Header (controls hidden unless hovered in top-right) */}
       <header className="flex items-center justify-between gap-4 shrink-0">
-        <div
-          className={`transition-opacity duration-500 ${
-            slide === 'diagram' ? 'opacity-100' : 'opacity-0'
-          }`}
-        >
-          <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              router.back();
+            }}
+            title="Go back (Esc)"
+            className="p-2 rounded-md bg-[#0d1320]/80 border border-slate-800/80 text-slate-400 hover:text-white hover:border-slate-700 opacity-40 hover:opacity-100 transition"
+          >
+            <ArrowLeft size={14} />
+          </button>
+
+          <div
+            className={`flex items-center gap-3 transition-opacity duration-500 ${
+              slide === 'diagram' ? 'opacity-100' : 'opacity-0 pointer-events-none'
+            }`}
+          >
             <span className="w-2.5 h-2.5 rounded-sm bg-teal-400" />
             <div>
               <div className="text-[11px] font-mono uppercase tracking-wider text-teal-400">
