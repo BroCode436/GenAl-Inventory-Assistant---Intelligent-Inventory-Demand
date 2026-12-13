@@ -1,216 +1,324 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bot,
-  Cpu,
-  Database,
-  FileSpreadsheet,
-  LayoutDashboard,
-  ShieldCheck,
-} from 'lucide-react';
+import { ArrowLeft, Check, Play, Pause, RotateCcw } from 'lucide-react';
 
-const STEPS = [
-  {
-    id: 'data',
-    num: '01',
-    title: 'Sales & CSVs',
-    sub: '150-day history + uploads',
-    icon: FileSpreadsheet,
-    color: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
-    explain: 'Everything starts with past sales, stock levels, and supplier lead times—either seeded automatically or uploaded via CSV.',
-  },
-  {
-    id: 'db',
-    num: '02',
-    title: 'Clean & Store',
-    sub: 'SQLite / Postgres DB',
-    icon: Database,
-    color: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
-    explain: 'Bad or negative CSV numbers are cleaned to 0 automatically, and every product, order, and user action is saved with IST timestamps.',
-  },
-  {
-    id: 'ml',
-    num: '03',
-    title: 'ML Forecaster',
-    sub: 'Predicts 14d / 30d demand',
-    icon: Cpu,
-    color: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-    explain: 'A machine-learning model learns weekly patterns and trends per SKU to predict future demand and flag stockout or overstock risks.',
-  },
-  {
-    id: 'ai',
-    num: '04',
-    title: 'Groq AI Brain',
-    sub: 'Reads live data + docs',
-    icon: Bot,
-    color: 'border-teal-500/40 bg-teal-500/10 text-teal-300',
-    explain: 'Instead of guessing, the AI calls live database and ML tools first, then explains what to reorder in plain English and Indian Rupees (₹).',
-  },
-  {
-    id: 'ui',
-    num: '05',
-    title: 'You (Dashboard)',
-    sub: 'Charts, POs & Chat',
-    icon: LayoutDashboard,
-    color: 'border-purple-500/40 bg-purple-500/10 text-purple-300',
-    explain: 'Planners inspect charts, test What-If demand sliders, chat with the assistant, and draft or approve supplier purchase orders.',
-  },
-];
+// Step order for the timed/keyboard highlight sequence:
+// 0 = none, 1 = User & RBAC, 2 = Parallel ML + DB/RAG, 3 = Groq AI Brain, 4 = Grounded Answer
+const MAX_STEP = 4;
 
-export default function ArchitectureBoardPage() {
-  const [active, setActive] = useState('ai');
-  const current = STEPS.find((s) => s.id === active) || STEPS[3];
+export default function ArchitecturePresentationPage() {
+  const [slide, setSlide] = useState('diagram'); // 'diagram' | 'stack'
+  const [step, setStep] = useState(1);
+  const [playing, setPlaying] = useState(false);
+
+  // Auto-advance highlight when playing
+  useEffect(() => {
+    if (!playing || slide !== 'diagram') return;
+    const timer = setInterval(() => {
+      setStep((prev) => (prev >= MAX_STEP ? 1 : prev + 1));
+    }, 2800);
+    return () => clearInterval(timer);
+  }, [playing, slide]);
+
+  // Space / ArrowRight advances step cleanly during screen recording
+  useEffect(() => {
+    function onKey(e) {
+      if (e.key === ' ' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (slide === 'diagram') {
+          setStep((prev) => (prev >= MAX_STEP ? 1 : prev + 1));
+        } else {
+          setSlide('diagram');
+        }
+      } else if (e.key === 'ArrowLeft') {
+        setStep((prev) => (prev <= 1 ? MAX_STEP : prev - 1));
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [slide]);
+
+  const boxClass = (active) =>
+    `rounded-xl px-5 py-4 border transition-all duration-500 text-left w-full ${
+      active
+        ? 'bg-[#2a3340] border-[#f5b014] shadow-[0_0_24px_rgba(245,176,20,0.12)]'
+        : 'bg-[#252e3a] border-[#384352] opacity-85 hover:opacity-100'
+    }`;
 
   return (
-    <div
-      className="h-screen w-screen overflow-hidden bg-[#070b13] text-slate-100 flex flex-col justify-between p-5 lg:p-7"
-      style={{
-        backgroundImage: 'radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px)',
-        backgroundSize: '22px 22px',
-      }}
-    >
-      {/* Top Bar */}
-      <header className="flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3">
+    <div className="h-screen w-screen overflow-hidden bg-[#1b222c] text-slate-100 flex flex-col justify-between px-8 py-6 select-none">
+      {/* Subtle top-right recording controls */}
+      <div className="flex items-center justify-between shrink-0">
+        <div>
+          {slide === 'diagram' ? (
+            <>
+              <div className="text-[11px] font-bold tracking-[0.12em] uppercase text-[#f5b014]">
+                HOW IT WORKS
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-semibold text-white mt-1 tracking-tight">
+                ML forecasting &amp; Groq AI, grounded in live data
+              </h1>
+            </>
+          ) : (
+            <div className="h-12" />
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 opacity-60 hover:opacity-100 transition-opacity">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white bg-[#0d1320] border border-slate-800 px-3 py-1.5 rounded-md transition"
+            className="p-2 rounded-md bg-[#252e3a] border border-[#384352] text-slate-300 hover:text-white"
+            title="Back to Home"
           >
             <ArrowLeft size={13} />
-            Home
           </Link>
-          <div>
-            <h1 className="text-base sm:text-lg font-semibold text-white leading-tight">
-              How GenAI Inventory Assistant Works
-            </h1>
-            <p className="text-[11px] text-slate-400">
-              From raw sales data to grounded AI decisions in 5 steps
-            </p>
+
+          {slide === 'diagram' && (
+            <>
+              <button
+                onClick={() => setPlaying((p) => !p)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#252e3a] border border-[#384352] text-xs text-slate-200 hover:text-white"
+              >
+                {playing ? <Pause size={12} /> : <Play size={12} />}
+                {playing ? 'Pause' : 'Play'}
+              </button>
+              <button
+                onClick={() => {
+                  setPlaying(false);
+                  setStep(1);
+                }}
+                className="p-2 rounded-md bg-[#252e3a] border border-[#384352] text-slate-300 hover:text-white"
+                title="Reset"
+              >
+                <RotateCcw size={12} />
+              </button>
+            </>
+          )}
+
+          <div className="inline-flex bg-[#252e3a] border border-[#384352] rounded-md p-0.5 text-xs">
+            <button
+              onClick={() => setSlide('diagram')}
+              className={`px-2.5 py-1 rounded transition ${
+                slide === 'diagram' ? 'bg-[#384352] text-white' : 'text-slate-400'
+              }`}
+            >
+              Flow
+            </button>
+            <button
+              onClick={() => setSlide('stack')}
+              className={`px-2.5 py-1 rounded transition ${
+                slide === 'stack' ? 'bg-[#384352] text-white' : 'text-slate-400'
+              }`}
+            >
+              Stack
+            </button>
           </div>
         </div>
+      </div>
 
-        <Link
-          href="/dashboard"
-          className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-medium px-3.5 py-1.5 rounded-md transition"
-        >
-          Open Console
-          <ArrowRight size={13} />
-        </Link>
-      </header>
-
-      {/* Main Board: 5-Step Left-to-Right Pipeline with Arrows */}
-      <section className="flex-1 flex flex-col justify-center gap-5 my-3 min-h-0">
-        <div className="bg-[#0d1320]/90 border border-slate-800 rounded-2xl p-5 lg:p-6 shadow-2xl">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-teal-400 mb-4">
-            Core Pipeline (Click any box to spotlight)
-          </div>
-
-          <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
-            {STEPS.map((step, idx) => {
-              const Icon = step.icon;
-              const isSelected = step.id === active;
-              return (
-                <div key={step.id} className="flex items-center flex-1 min-w-0 gap-2.5">
-                  <button
-                    onClick={() => setActive(step.id)}
-                    className={`w-full text-left rounded-xl p-4 border transition flex flex-col justify-between min-h-[126px] ${
-                      isSelected
-                        ? 'bg-[#131d31] border-teal-400/70 ring-1 ring-teal-500/30'
-                        : 'bg-[#070b13]/90 border-slate-800 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between w-full mb-2.5">
-                      <span className={`p-2 rounded-lg border ${step.color}`}>
-                        <Icon size={16} />
-                      </span>
-                      <span className="text-[11px] font-mono text-slate-500">{step.num}</span>
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-white">{step.title}</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">{step.sub}</div>
-                    </div>
-                  </button>
-
-                  {idx < STEPS.length - 1 && (
-                    <ArrowRight
-                      size={18}
-                      className="hidden lg:block text-teal-500/70 shrink-0"
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Spotlight Strip */}
-          <div className="mt-4 pt-3.5 border-t border-slate-800/80 flex items-center gap-3">
-            <span className="text-[11px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded shrink-0">
-              STEP {current.num} · {current.title}
-            </span>
-            <p className="text-xs sm:text-sm text-slate-200">{current.explain}</p>
-          </div>
-        </div>
-
-        {/* Bottom Two Simple Cards on the Board */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Card 1: Why No Hallucinations */}
-          <div className="bg-[#0d1320]/90 border border-slate-800 rounded-xl p-4 lg:p-5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-amber-400 mb-3">
-              Why the AI Never Guesses Numbers
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="bg-[#070b13] border border-slate-800 px-3 py-1.5 rounded-lg text-slate-200">
-                1. You ask a question
-              </span>
-              <ArrowRight size={14} className="text-teal-400" />
-              <span className="bg-[#070b13] border border-slate-800 px-3 py-1.5 rounded-lg text-slate-200">
-                2. Groq calls live DB &amp; ML tools
-              </span>
-              <ArrowRight size={14} className="text-teal-400" />
-              <span className="bg-[#070b13] border border-slate-800 px-3 py-1.5 rounded-lg text-teal-300">
-                3. Answer grounded in ₹ &amp; IST
-              </span>
-            </div>
-          </div>
-
-          {/* Card 2: Role-Based Security */}
-          <div className="bg-[#0d1320]/90 border border-slate-800 rounded-xl p-4 lg:p-5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-sky-400 mb-3 flex items-center gap-1.5">
-              <ShieldCheck size={13} />
-              Role-Based Access (Chosen at Login)
-            </div>
-            <div className="grid grid-cols-3 gap-2.5 text-xs">
-              <div className="bg-[#070b13] border border-amber-500/25 rounded-lg p-2.5">
-                <div className="font-semibold text-amber-300">Admin</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Approve POs + Audit Log
-                </div>
+      {/* SLIDE 1: 1:55 Animated Architecture Diagram */}
+      {slide === 'diagram' ? (
+        <main className="flex-1 flex flex-col justify-center items-center w-full max-w-6xl mx-auto">
+          <div className="w-full grid grid-cols-[1fr_64px_1.08fr_64px_1fr_64px_1fr] items-center">
+            {/* Node 1: Request & RBAC */}
+            <button onClick={() => setStep(1)} className={boxClass(step === 1)}>
+              <div className="text-sm font-semibold text-white">User &amp; RBAC Gate</div>
+              <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                Next.js UI · FastAPI
+                <br />
+                Admin / Planner / Viewer check
               </div>
-              <div className="bg-[#070b13] border border-teal-500/25 rounded-lg p-2.5">
-                <div className="font-semibold text-teal-300">Planner</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Forecast, CSV &amp; Draft PO
-                </div>
-              </div>
-              <div className="bg-[#070b13] border border-slate-800 rounded-lg p-2.5">
-                <div className="font-semibold text-slate-200">Viewer</div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  Read-only Reports
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+            </button>
 
-      {/* Footer */}
-      <footer className="flex items-center justify-between text-[11px] text-slate-500 shrink-0">
-        <span>Next.js 15 · FastAPI · scikit-learn · Groq (openai/gpt-oss-120b)</span>
-        <span>Deployed on Vercel + Render</span>
+            {/* Arrow 1 -> 2 (splits to top & bottom) */}
+            <svg viewBox="0 0 64 160" className="w-full h-40 overflow-visible">
+              <path
+                d="M 0 80 L 28 80 L 28 32 L 58 32"
+                fill="none"
+                stroke={step === 1 || step === 2 ? '#f5b014' : '#556274'}
+                strokeWidth="2"
+                className="transition-colors duration-500"
+              />
+              <polygon
+                points="56,27 64,32 56,37"
+                fill={step === 1 || step === 2 ? '#f5b014' : '#556274'}
+                className="transition-colors duration-500"
+              />
+              <path
+                d="M 28 80 L 28 128 L 58 128"
+                fill="none"
+                stroke={step === 1 || step === 2 ? '#f5b014' : '#556274'}
+                strokeWidth="2"
+                className="transition-colors duration-500"
+              />
+              <polygon
+                points="56,123 64,128 56,133"
+                fill={step === 1 || step === 2 ? '#f5b014' : '#556274'}
+                className="transition-colors duration-500"
+              />
+            </svg>
+
+            {/* Node 2: Parallel ML + DB/RAG */}
+            <div className="flex flex-col items-center gap-3">
+              <button onClick={() => setStep(2)} className={boxClass(step === 2)}>
+                <div className="text-sm font-semibold text-white">ML Forecaster</div>
+                <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                  scikit-learn HistGradientBoosting
+                  <br />
+                  14d / 30d demand + 90% band
+                </div>
+              </button>
+
+              <span className="text-[11px] text-slate-400 tracking-wide">run in parallel</span>
+
+              <button onClick={() => setStep(2)} className={boxClass(step === 2)}>
+                <div className="text-sm font-semibold text-white">Live DB &amp; RAG</div>
+                <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                  SQLite / Postgres + TF-IDF
+                  <br />
+                  Stock, lead times &amp; policies
+                </div>
+              </button>
+            </div>
+
+            {/* Arrow 2 -> 3 (merges from top & bottom) */}
+            <svg viewBox="0 0 64 160" className="w-full h-40 overflow-visible">
+              <path
+                d="M 0 32 L 32 32 L 32 80 L 58 80"
+                fill="none"
+                stroke={step === 2 || step === 3 ? '#f5b014' : '#556274'}
+                strokeWidth="2"
+                className="transition-colors duration-500"
+              />
+              <path
+                d="M 0 128 L 32 128 L 32 80"
+                fill="none"
+                stroke={step === 2 || step === 3 ? '#f5b014' : '#556274'}
+                strokeWidth="2"
+                className="transition-colors duration-500"
+              />
+              <polygon
+                points="56,75 64,80 56,85"
+                fill={step === 2 || step === 3 ? '#f5b014' : '#556274'}
+                className="transition-colors duration-500"
+              />
+            </svg>
+
+            {/* Node 3: Groq AI Brain with self-loop */}
+            <div className="relative">
+              <div className="absolute -top-11 left-1/2 -translate-x-1/2 flex flex-col items-center">
+                <span className="text-[11px] text-slate-400 whitespace-nowrap mb-1">
+                  tool loop, up to 4x
+                </span>
+                <svg viewBox="0 0 120 26" className="w-28 h-6 overflow-visible">
+                  <path
+                    d="M 100 24 C 100 4, 20 4, 20 22"
+                    fill="none"
+                    stroke={step === 3 ? '#f5b014' : '#556274'}
+                    strokeWidth="1.75"
+                    className="transition-colors duration-500"
+                  />
+                  <polygon
+                    points="15,19 20,26 25,19"
+                    fill={step === 3 ? '#f5b014' : '#556274'}
+                    className="transition-colors duration-500"
+                  />
+                </svg>
+              </div>
+
+              <button onClick={() => setStep(3)} className={boxClass(step === 3)}>
+                <div className="text-sm font-semibold text-white">Groq AI Brain</div>
+                <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                  openai/gpt-oss-120b
+                  <br />
+                  Calls 6 live DB &amp; ML tools
+                </div>
+              </button>
+            </div>
+
+            {/* Arrow 3 -> 4 */}
+            <svg viewBox="0 0 64 40" className="w-full h-10 overflow-visible">
+              <line
+                x1="0"
+                y1="20"
+                x2="58"
+                y2="20"
+                stroke={step === 3 || step === 4 ? '#f5b014' : '#556274'}
+                strokeWidth="2"
+                className="transition-colors duration-500"
+              />
+              <polygon
+                points="56,15 64,20 56,25"
+                fill={step === 3 || step === 4 ? '#f5b014' : '#556274'}
+                className="transition-colors duration-500"
+              />
+            </svg>
+
+            {/* Node 4: Grounded Answer & Actions */}
+            <button onClick={() => setStep(4)} className={boxClass(step === 4)}>
+              <div className="text-sm font-semibold text-white">Grounded Output</div>
+              <div className="text-xs text-slate-400 mt-1.5 leading-relaxed">
+                ₹ INR &amp; IST verified
+                <br />
+                PO drafts &amp; supplier emails
+              </div>
+            </button>
+          </div>
+        </main>
+      ) : (
+        /* SLIDE 2: 2:21 Closing Tech Stack Slide */
+        <main className="flex-1 flex flex-col justify-center items-center text-center max-w-3xl mx-auto">
+          <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight text-white">
+            GenAI Inventory <span className="text-[#f5b014]">Assistant</span>
+          </h1>
+
+          <div className="mt-7 flex flex-wrap justify-center gap-2.5">
+            {['Next.js 15', 'Tailwind CSS', 'FastAPI', 'scikit-learn', 'Groq LLM', 'SQLAlchemy'].map(
+              (tech) => (
+                <span
+                  key={tech}
+                  className="bg-[#f5b014] text-[#1b222c] text-xs font-semibold px-4 py-1.5 rounded-full"
+                >
+                  {tech}
+                </span>
+              )
+            )}
+          </div>
+
+          <div className="mt-8 space-y-2.5 text-sm text-slate-200 text-left">
+            {[
+              'Role-based access control (Admin · Planner · Viewer)',
+              'Defensive CSV cleaning & moving-average fallbacks',
+              '7 automated pytest checks & Next.js production build',
+            ].map((item) => (
+              <div key={item} className="flex items-center gap-2.5">
+                <Check size={15} className="text-[#f5b014] shrink-0" />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-9 px-6 py-2.5 rounded-xl bg-[#252e3a] border border-[#f5b014]/60 text-sm font-medium text-[#f5b014]">
+            Accurate demand forecasts &amp; instant reorder decisions — in ₹ and IST.
+          </div>
+        </main>
+      )}
+
+      {/* Bottom Legend (matches 1:55 slide footer) */}
+      <footer className="text-center text-xs text-slate-400 shrink-0 pb-1">
+        {slide === 'diagram' ? (
+          <span>
+            Every decision is grounded in:{' '}
+            <span className="text-slate-200 font-medium">LIVE DB</span> ·{' '}
+            <span className="text-slate-200 font-medium">ML FORECAST</span> ·{' '}
+            <span className="text-slate-200 font-medium">TF-IDF RAG</span> ·{' '}
+            <span className="text-slate-200 font-medium">RBAC</span>
+          </span>
+        ) : (
+          <span className="text-slate-500">Press Space or click Flow / Stack to switch slides</span>
+        )}
       </footer>
     </div>
   );
