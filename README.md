@@ -34,3 +34,24 @@ Set environment variables before starting the backend to use Gemini or OpenAI fo
 cd backend
 .\.venv\Scripts\pytest -v
 ```
+
+## Deploying to Render (Backend) & Vercel (Frontend)
+
+### 1. Backend on Render
+- Connect this repository on Render (or use the included `render.yaml` Blueprint).
+- **Root Directory:** `backend`
+- **Build Command:** `pip install -r requirements.txt`
+- **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Health Check Path:** `/api/health`
+- **Environment Variables:**
+  - `GROQ_API_KEY` = your Groq key
+  - `GROQ_MODEL` = `openai/gpt-oss-120b`
+  - `ALLOWED_ORIGINS` = `https://your-app.vercel.app` (or `*`)
+  - `DATABASE_URL` = optional Render PostgreSQL URL (`postgres://` is auto-normalized to `postgresql://`)
+
+### 2. Frontend on Vercel
+- Import this repository on Vercel.
+- **Root Directory:** `frontend`
+- **Framework Preset:** Next.js
+- **Environment Variables:**
+  - `NEXT_PUBLIC_API_URL` = `https://your-render-service.onrender.com` (no trailing slash)
