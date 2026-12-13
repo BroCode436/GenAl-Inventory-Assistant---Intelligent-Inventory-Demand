@@ -1,6 +1,9 @@
 import csv
+import hashlib
+import hmac
 import io
 import math
+import os
 import random
 from datetime import date, timedelta
 from typing import Any, Dict, List
@@ -8,7 +11,22 @@ from typing import Any, Dict, List
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from .database import AuditLog, Product, SalesHistory, Supplier
+from .database import AuditLog, Product, SalesHistory, Supplier, User
+
+
+def hash_password(password: str) -> str:
+    salt = os.urandom(16).hex()
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"{salt}:{dk}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt, dk_hex = stored_hash.split(":", 1)
+        cand = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+        return hmac.compare_digest(cand, dk_hex)
+    except Exception:
+        return False
 
 
 SUPPLIERS_SEED = [
@@ -57,8 +75,8 @@ PRODUCTS_SEED = [
         "name": "Wireless Ergonomic Mouse",
         "category": "Electronics",
         "warehouse": "WH-North",
-        "unit_cost": 18.50,
-        "unit_price": 39.99,
+        "unit_cost": 1250.00,
+        "unit_price": 2499.00,
         "current_stock": 22,
         "reorder_point": 65,
         "safety_stock": 35,
@@ -73,8 +91,8 @@ PRODUCTS_SEED = [
         "name": "USB-C 65W GaN Fast Charger",
         "category": "Electronics",
         "warehouse": "WH-North",
-        "unit_cost": 14.00,
-        "unit_price": 34.99,
+        "unit_cost": 950.00,
+        "unit_price": 2199.00,
         "current_stock": 14,
         "reorder_point": 80,
         "safety_stock": 40,
@@ -89,8 +107,8 @@ PRODUCTS_SEED = [
         "name": "Thermal Shipping Labels (500-pack)",
         "category": "Office Supplies",
         "warehouse": "WH-Central",
-        "unit_cost": 6.20,
-        "unit_price": 15.50,
+        "unit_cost": 420.00,
+        "unit_price": 999.00,
         "current_stock": 38,
         "reorder_point": 75,
         "safety_stock": 40,
@@ -106,8 +124,8 @@ PRODUCTS_SEED = [
         "name": "Noise-Cancelling Headset Pro",
         "category": "Electronics",
         "warehouse": "WH-North",
-        "unit_cost": 48.00,
-        "unit_price": 119.00,
+        "unit_cost": 3400.00,
+        "unit_price": 7999.00,
         "current_stock": 58,
         "reorder_point": 60,
         "safety_stock": 25,
@@ -122,8 +140,8 @@ PRODUCTS_SEED = [
         "name": "Stainless Insulated Bottle 1L",
         "category": "Home & Kitchen",
         "warehouse": "WH-South",
-        "unit_cost": 9.50,
-        "unit_price": 24.99,
+        "unit_cost": 650.00,
+        "unit_price": 1599.00,
         "current_stock": 74,
         "reorder_point": 70,
         "safety_stock": 30,
@@ -138,8 +156,8 @@ PRODUCTS_SEED = [
         "name": "Merino Crewneck Sweater",
         "category": "Apparel",
         "warehouse": "WH-North",
-        "unit_cost": 26.00,
-        "unit_price": 68.00,
+        "unit_cost": 1850.00,
+        "unit_price": 4499.00,
         "current_stock": 95,
         "reorder_point": 90,
         "safety_stock": 40,
@@ -155,8 +173,8 @@ PRODUCTS_SEED = [
         "name": "A4 Premium Copy Paper (5-Ream)",
         "category": "Office Supplies",
         "warehouse": "WH-Central",
-        "unit_cost": 16.00,
-        "unit_price": 32.00,
+        "unit_cost": 1100.00,
+        "unit_price": 2150.00,
         "current_stock": 210,
         "reorder_point": 95,
         "safety_stock": 45,
@@ -171,8 +189,8 @@ PRODUCTS_SEED = [
         "name": "Bamboo Desk Organizer",
         "category": "Home & Kitchen",
         "warehouse": "WH-South",
-        "unit_cost": 11.20,
-        "unit_price": 29.50,
+        "unit_cost": 780.00,
+        "unit_price": 1899.00,
         "current_stock": 145,
         "reorder_point": 55,
         "safety_stock": 25,
@@ -188,8 +206,8 @@ PRODUCTS_SEED = [
         "name": "Ceramic Pour-Over Kettle",
         "category": "Home & Kitchen",
         "warehouse": "WH-South",
-        "unit_cost": 22.00,
-        "unit_price": 49.00,
+        "unit_cost": 1500.00,
+        "unit_price": 3299.00,
         "current_stock": 420,
         "reorder_point": 45,
         "safety_stock": 20,
@@ -204,8 +222,8 @@ PRODUCTS_SEED = [
         "name": "Heavyweight Canvas Tote",
         "category": "Apparel",
         "warehouse": "WH-Central",
-        "unit_cost": 7.50,
-        "unit_price": 19.99,
+        "unit_cost": 520.00,
+        "unit_price": 1299.00,
         "current_stock": 510,
         "reorder_point": 60,
         "safety_stock": 25,
@@ -218,7 +236,47 @@ PRODUCTS_SEED = [
 ]
 
 
+def seed_users_if_empty(db: Session) -> None:
+    if db.query(User).count() > 0:
+        return
+    demo_users = [
+        {
+            "full_name": "Raj Ojha",
+            "email": "admin@inventory.ai",
+            "password": "admin123",
+            "role": "admin",
+            "title": "Supply Chain Director",
+        },
+        {
+            "full_name": "Nishchay Agarwal",
+            "email": "planner@inventory.ai",
+            "password": "planner123",
+            "role": "planner",
+            "title": "Lead Demand Planner",
+        },
+        {
+            "full_name": "Pranjal Yagyasaini",
+            "email": "viewer@inventory.ai",
+            "password": "viewer123",
+            "role": "viewer",
+            "title": "Operations Analyst",
+        },
+    ]
+    for u in demo_users:
+        db.add(
+            User(
+                full_name=u["full_name"],
+                email=u["email"],
+                password_hash=hash_password(u["password"]),
+                role=u["role"],
+                title=u["title"],
+            )
+        )
+    db.commit()
+
+
 def seed_database_if_empty(db: Session) -> bool:
+    seed_users_if_empty(db)
     if db.query(Product).count() > 0:
         return False
 

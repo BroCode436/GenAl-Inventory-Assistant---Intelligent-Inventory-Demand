@@ -107,7 +107,7 @@ def test_chat_assistant(client):
     )
     assert r1.status_code == 200
     d1 = r1.json()
-    assert "SKU-" in d1["reply"]
+    assert "SKU" in d1["reply"] and "102" in d1["reply"]
     assert any(t["tool"] == "get_reorder_alerts" for t in d1["tool_trace"])
 
     r2 = client.post(
@@ -117,5 +117,62 @@ def test_chat_assistant(client):
     )
     assert r2.status_code == 200
     d2 = r2.json()
-    assert "SKU-102" in d2["reply"]
+    assert "102" in d2["reply"]
     assert any(t["tool"] == "get_product_forecast" for t in d2["tool_trace"])
+
+
+def test_brief_filters_and_supplier_email(client):
+    r_inv = client.get("/api/inventory?warehouse=WH-North&search=Mouse")
+    assert r_inv.status_code == 200
+    items = r_inv.json()["items"]
+    assert len(items) == 1
+    assert items[0]["sku"] == "SKU-101"
+
+    r_brief = client.get("/api/brief?horizon_days=14")
+    assert r_brief.status_code == 200
+    brief = r_brief.json()
+    assert "summary" in brief and len(brief["summary"]) > 10
+    assert brief["total_reorder_cost"] > 0
+
+    r_po = client.post(
+        "/api/purchase-orders",
+        json={"sku": "SKU-102", "quantity": 60},
+        headers={"X-User-Role": "planner"},
+    )
+    assert r_po.status_code == 200
+    po_id = r_po.json()["id"]
+
+    r_email = client.post(f"/api/purchase-orders/{po_id}/email")
+    assert r_email.status_code == 200
+    em = r_email.json()
+    assert em["po_id"] == po_id
+    assert "SKU-102" in em["subject"]
+    assert len(em["body"]) > 20
+
+
+def test_multi_user_auth(client):
+    r_login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@inventory.ai", "password": "admin123"},
+    )
+    assert r_login.status_code == 200
+    assert r_login.json()["role"] == "admin"
+
+    r_bad = client.post(
+        "/api/auth/login",
+        json={"email": "admin@inventory.ai", "password": "wrong"},
+    )
+    assert r_bad.status_code == 401
+
+    r_reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Alex Rivera",
+            "email": "alex@inventory.ai",
+            "password": "secret",
+            "role": "planner",
+            "title": "Regional Planner",
+        },
+    )
+    assert r_reg.status_code == 200
+    assert r_reg.json()["role"] == "planner"

@@ -51,7 +51,7 @@ def build_knowledge_docs(db: Session) -> List[Dict[str, str]]:
                     f"SKU {prod.sku} ({prod.name}), category {prod.category}, warehouse {prod.warehouse}. "
                     f"Current stock: {prod.current_stock}, reorder point: {prod.reorder_point}, "
                     f"safety stock: {prod.safety_stock}, lead time: {prod.lead_time_days} days, "
-                    f"cost ${prod.unit_cost:.2f}, price ${prod.unit_price:.2f}. Notes: {prod.notes}"
+                    f"cost ₹{prod.unit_cost:,.2f}, price ₹{prod.unit_price:,.2f}. Notes: {prod.notes}"
                 ),
             }
         )

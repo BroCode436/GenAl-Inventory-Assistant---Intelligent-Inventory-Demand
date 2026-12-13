@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import (
     Boolean,
     Column,
@@ -21,8 +21,11 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(IST)
 
 
 class Supplier(Base):
@@ -94,6 +97,18 @@ class AuditLog(Base):
     role = Column(String, nullable=False)
     action = Column(String, nullable=False)
     details = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=utcnow)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    full_name = Column(String, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=False)
+    password_hash = Column(String, nullable=False)
+    role = Column(String, nullable=False, default="planner")  # admin | planner | viewer
+    title = Column(String, nullable=False, default="Inventory Planner")
     created_at = Column(DateTime, default=utcnow)
 
 

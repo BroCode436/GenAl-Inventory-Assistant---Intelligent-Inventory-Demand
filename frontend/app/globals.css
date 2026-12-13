@@ -3,6 +3,95 @@
 @tailwind utilities;
 
 body {
-  background-color: #0b1320;
-  color: #f1f5f9;
+  background-color: #090d16;
+  color: #e2e8f0;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Clean markdown styling inside the assistant chat */
+.chat-markdown p {
+  margin-bottom: 0.5rem;
+}
+.chat-markdown p:last-child {
+  margin-bottom: 0;
+}
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3 {
+  font-weight: 600;
+  color: #f8fafc;
+  margin-top: 0.75rem;
+  margin-bottom: 0.35rem;
+}
+.chat-markdown h3 {
+  font-size: 0.8125rem;
+}
+.chat-markdown ul,
+.chat-markdown ol {
+  padding-left: 1.15rem;
+  margin-bottom: 0.5rem;
+}
+.chat-markdown ul {
+  list-style-type: disc;
+}
+.chat-markdown ol {
+  list-style-type: decimal;
+}
+.chat-markdown li {
+  margin-bottom: 0.25rem;
+}
+.chat-markdown strong {
+  color: #f8fafc;
+  font-weight: 600;
+}
+.chat-markdown code {
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid #1e293b;
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  color: #2dd4bf;
+}
+.chat-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+  font-size: 0.72rem;
+  display: block;
+  overflow-x: auto;
+}
+.chat-markdown th,
+.chat-markdown td {
+  border: 1px solid #1e293b;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+}
+.chat-markdown th {
+  background: #0f1522;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+/* Subtle dark scrollbars across main workspace, chat, and tables */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #1e293b transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #1e293b;
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #334155;
 }

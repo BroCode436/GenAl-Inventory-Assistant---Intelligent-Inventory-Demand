@@ -228,7 +228,7 @@ def forecast_product(db: Session, sku: str, horizon_days: int = 14) -> Dict[str,
         )
     elif status == "overstock":
         reasons.append(
-            f"Excess stock ({days_of_supply} days of supply) tying up ${round(product.current_stock * product.unit_cost, 2):,.2f} in working capital."
+            f"Excess stock ({days_of_supply} days of supply) tying up ₹{round(product.current_stock * product.unit_cost, 2):,.2f} in working capital."
         )
     else:
         reasons.append(f"Healthy coverage with {days_of_supply} days of supply.")

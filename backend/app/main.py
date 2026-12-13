@@ -1,16 +1,16 @@
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .assistant import handle_chat_query
+from .assistant import generate_daily_brief, generate_supplier_email, handle_chat_query
 from .config import has_permission, settings
-from .database import AuditLog, Product, PurchaseOrderDraft, SessionLocal, get_db, init_db
+from .database import AuditLog, Product, PurchaseOrderDraft, SessionLocal, User, get_db, init_db
 from .forecasting import forecast_product, get_all_forecasts_summary
-from .pipeline import ingest_sales_csv, seed_database_if_empty
+from .pipeline import hash_password, ingest_sales_csv, seed_database_if_empty, verify_password
 
 
 @asynccontextmanager
@@ -37,6 +37,7 @@ app.add_middleware(
 
 class ChatRequest(BaseModel):
     message: str
+    history: Optional[List[Dict[str, str]]] = None
 
 
 class CreatePORequest(BaseModel):
@@ -49,6 +50,19 @@ class UpdatePOStatusRequest(BaseModel):
     status: str  # approved | cancelled
 
 
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class RegisterRequest(BaseModel):
+    full_name: str
+    email: str
+    password: str
+    role: str = "planner"
+    title: Optional[str] = "Inventory Planner"
+
+
 def _get_role(x_user_role: str = Header(default="planner")) -> str:
     role = x_user_role.lower().strip()
     if role not in ("admin", "planner", "viewer"):
@@ -59,6 +73,68 @@ def _get_role(x_user_role: str = Header(default="planner")) -> str:
 @app.get("/api/health")
 def health():
     return {"status": "ok", "app": settings.app_name}
+
+
+@app.post("/api/auth/login")
+def login_user(payload: LoginRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    db.add(
+        AuditLog(
+            role=user.role,
+            action="user_login",
+            details=f"{user.full_name} ({user.email}) signed in as {user.role}.",
+        )
+    )
+    db.commit()
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+        "title": user.title,
+    }
+
+
+@app.post("/api/auth/register")
+def register_user(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    role = payload.role.strip().lower()
+    if role not in ("admin", "planner", "viewer"):
+        raise HTTPException(status_code=400, detail="Role must be admin, planner, or viewer.")
+    if len(payload.password) < 4:
+        raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
+    if db.query(User).filter(User.email == email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+
+    user = User(
+        full_name=payload.full_name.strip() or email.split("@")[0],
+        email=email,
+        password_hash=hash_password(payload.password),
+        role=role,
+        title=(payload.title or f"{role.title()} User").strip(),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    db.add(
+        AuditLog(
+            role=user.role,
+            action="user_register",
+            details=f"Registered {user.full_name} ({user.email}) with role {user.role}.",
+        )
+    )
+    db.commit()
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role,
+        "title": user.title,
+    }
 
 
 @app.get("/api/overview")
@@ -90,15 +166,39 @@ def get_overview(
 def list_inventory(
     status: Optional[str] = None,
     category: Optional[str] = None,
+    warehouse: Optional[str] = None,
+    search: Optional[str] = None,
     horizon_days: int = Query(default=14, ge=7, le=60),
     db: Session = Depends(get_db),
 ):
-    summaries = get_all_forecasts_summary(db, horizon_days=horizon_days)
+    all_items = get_all_forecasts_summary(db, horizon_days=horizon_days)
+    warehouses = sorted({s["warehouse"] for s in all_items})
+    categories = sorted({s["category"] for s in all_items})
+
+    summaries = all_items
     if status and status != "all":
         summaries = [s for s in summaries if s["status"] == status]
     if category and category != "all":
         summaries = [s for s in summaries if s["category"] == category]
-    return {"items": summaries}
+    if warehouse and warehouse != "all":
+        summaries = [s for s in summaries if s["warehouse"] == warehouse]
+    if search and search.strip():
+        q = search.strip().lower()
+        summaries = [
+            s
+            for s in summaries
+            if q in s["sku"].lower() or q in s["name"].lower() or q in s["category"].lower()
+        ]
+    return {"items": summaries, "warehouses": warehouses, "categories": categories}
+
+
+@app.get("/api/brief")
+async def get_daily_brief(
+    horizon_days: int = Query(default=14, ge=7, le=60),
+    x_groq_api_key: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    return await generate_daily_brief(db, horizon_days=horizon_days, groq_api_key=x_groq_api_key)
 
 
 @app.get("/api/forecast/{sku}")
@@ -164,7 +264,7 @@ def create_purchase_order(
         AuditLog(
             role=role,
             action="create_po_draft",
-            details=f"Drafted PO for {payload.quantity} units of {prod.sku} (${est_cost:,.2f}).",
+            details=f"Drafted PO for {payload.quantity} units of {prod.sku} (₹{est_cost:,.2f}).",
         )
     )
     db.commit()
@@ -210,6 +310,18 @@ def update_purchase_order_status(
     return {"id": po.id, "status": po.status}
 
 
+@app.post("/api/purchase-orders/{po_id}/email")
+async def draft_po_supplier_email(
+    po_id: int,
+    x_groq_api_key: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    po = db.query(PurchaseOrderDraft).filter(PurchaseOrderDraft.id == po_id).first()
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase order not found.")
+    return await generate_supplier_email(db, po, groq_api_key=x_groq_api_key)
+
+
 @app.post("/api/ingest/csv")
 async def upload_sales_csv(
     file: UploadFile = File(...),
@@ -230,11 +342,18 @@ async def upload_sales_csv(
 async def chat_endpoint(
     payload: ChatRequest,
     role: str = Depends(_get_role),
+    x_groq_api_key: Optional[str] = Header(default=None),
     db: Session = Depends(get_db),
 ):
     if not payload.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
-    return await handle_chat_query(db, payload.message, role=role)
+    return await handle_chat_query(
+        db,
+        payload.message,
+        role=role,
+        history=payload.history,
+        groq_api_key=x_groq_api_key,
+    )
 
 
 @app.get("/api/audit-logs")
