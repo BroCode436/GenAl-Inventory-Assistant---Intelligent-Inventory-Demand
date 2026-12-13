@@ -333,6 +333,14 @@ export default function DashboardPage() {
             <ShieldCheck size={15} />
             Audit Log
           </button>
+
+          <Link
+            href="/architecture"
+            className="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-xs font-medium text-slate-400 hover:bg-slate-900 hover:text-slate-200 transition"
+          >
+            <FileText size={15} />
+            Architecture
+          </Link>
         </nav>
 
         {/* Signed-in User Card (role comes strictly from login) */}

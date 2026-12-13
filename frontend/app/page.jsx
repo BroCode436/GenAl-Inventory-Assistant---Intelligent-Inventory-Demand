@@ -51,9 +51,9 @@ export default function LandingPage() {
             <a href="#capabilities" className="hover:text-white transition">
               Capabilities
             </a>
-            <a href="#workflow" className="hover:text-white transition">
+            <Link href="/architecture" className="hover:text-white transition">
               Architecture
-            </a>
+            </Link>
           </nav>
 
           <div className="flex items-center gap-3">
