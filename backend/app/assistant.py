@@ -333,6 +333,116 @@ async def _run_groq_tool_loop(
     return None
 
 
+def classify_query_intent(message: str) -> str:
+    """
+    Lightweight deterministic router to avoid unnecessary tool/LLM calls
+    on greetings, capability/help questions, and static concept definitions.
+    Ambiguous or data-requiring queries safely route to 'tool_required'.
+    """
+    text = re.sub(r"[^\w\s-]", " ", message.lower()).strip()
+    tokens = text.split()
+    if not tokens:
+        return "tool_required"
+
+    # Never shortcut if a SKU or live-data/action keyword is present
+    if re.search(r"\bsku[-_ ]?\d+\b", text):
+        return "tool_required"
+
+    live_keywords = {
+        "which", "list", "show", "check", "current", "my", "our", "today",
+        "forecast", "predict", "alert", "alerts", "risk", "critical", "warning",
+        "draft", "order", "po", "approve", "supplier", "warehouse", "summary",
+        "overview", "how many", "left", "remaining", "stockout",
+    }
+    if any(k in text for k in live_keywords):
+        return "tool_required"
+
+    greetings = {
+        "hi", "hello", "hey", "hii", "hola", "namaste",
+        "good morning", "good afternoon", "good evening", "thanks", "thank you", "bye",
+    }
+    if text in greetings or (len(tokens) <= 3 and tokens[0] in {"hi", "hello", "hey", "thanks"}):
+        return "direct_greeting"
+
+    help_phrases = (
+        "what can you do", "help", "how do i use", "how does this work",
+        "what are the roles", "who am i", "capabilities",
+    )
+    if any(p in text for p in help_phrases):
+        return "direct_help"
+
+    concept_prefixes = ("what is ", "define ", "explain ", "meaning of ")
+    concept_terms = (
+        "safety stock", "reorder point", "moq", "minimum order quantity",
+        "days of supply", "lead time", "overstock",
+    )
+    if text.startswith(concept_prefixes) and any(t in text for t in concept_terms):
+        return "direct_concept"
+
+    return "tool_required"
+
+
+def _build_direct_response(intent: str, message: str, role: str) -> Dict[str, Any]:
+    msg_lower = message.lower()
+    if intent == "direct_greeting":
+        if any(w in msg_lower for w in ("thank", "bye")):
+            reply = "You're welcome! Let me know whenever you need a stock check, forecast, or reorder draft."
+        else:
+            reply = (
+                f"Hello! I'm the **GenAI Inventory Assistant** (signed in as `{role}`). "
+                "Ask me about stockout risks, 14/30-day SKU forecasts, overstock capital, or drafting purchase orders."
+            )
+    elif intent == "direct_help":
+        reply = (
+            f"**How I can help (current role: `{role}`):**\n\n"
+            "- **Stock & Alerts:** *\"Which SKUs are at critical risk?\"*\n"
+            "- **Demand Forecasts:** *\"Forecast SKU-101 for 30 days\"*\n"
+            "- **Overstock Check:** *\"Show overstocked items\"*\n"
+            "- **Purchase Orders:** *\"Draft a PO for SKU-102\"* *(Planner/Admin only)*"
+        )
+    else:
+        # direct_concept: static definitions without inventing live company numbers
+        if "safety stock" in msg_lower:
+            reply = (
+                "**Safety Stock** is extra buffer inventory kept to protect against unexpected demand spikes "
+                "or supplier delivery delays. When stock drops to or below safety stock, the SKU is flagged `critical`."
+            )
+        elif "reorder point" in msg_lower:
+            reply = (
+                "**Dynamic Reorder Point** is the stock level that triggers replenishment: "
+                "`ceil(avg_daily_demand × lead_time_days + safety_stock)`."
+            )
+        elif "moq" in msg_lower or "minimum order" in msg_lower:
+            reply = (
+                "**Minimum Order Quantity (MOQ)** is the smallest batch size a supplier accepts per order. "
+                "Our reorder recommendations automatically round up to the supplier's MOQ."
+            )
+        elif "days of supply" in msg_lower:
+            reply = (
+                "**Days of Supply** estimates how long current stock will last at forecasted demand: "
+                "`current_stock / avg_daily_demand`."
+            )
+        elif "lead time" in msg_lower:
+            reply = (
+                "**Supplier Lead Time** is the number of days between placing a purchase order and receiving stock "
+                "at the warehouse."
+            )
+        else:
+            reply = (
+                "**Overstock** refers to inventory exceeding healthy coverage (90+ days of supply by default), "
+                "which ties up working capital (`current_stock × unit_cost` in ₹)."
+            )
+
+    return {
+        "reply": reply,
+        "provider": "direct_router",
+        "route": "direct",
+        "tool_trace": [],
+        "citations": [],
+        "suggested_actions": [],
+    }
+
+
 async def handle_chat_query(
     db: Session,
     message: str,
@@ -340,6 +450,10 @@ async def handle_chat_query(
     history: Optional[List[Dict[str, str]]] = None,
     groq_api_key: Optional[str] = None,
 ) -> Dict[str, Any]:
+    intent = classify_query_intent(message)
+    if intent != "tool_required":
+        return _build_direct_response(intent, message, role)
+
     effective_key = (groq_api_key or settings.groq_api_key or "").strip()
 
     if settings.llm_provider in ("auto", "groq") and effective_key:
@@ -347,6 +461,7 @@ async def handle_chat_query(
             db, message, history or [], role, effective_key
         )
         if groq_result:
+            groq_result["route"] = "tool_loop"
             return groq_result
 
     # Deterministic grounded fallback when no Groq key is configured
@@ -410,6 +525,7 @@ async def handle_chat_query(
     return {
         "reply": _synthesize_grounded_reply(tool_outputs, horizon),
         "provider": "grounded_local",
+        "route": "grounded_local",
         "tool_trace": tool_trace,
         "citations": [{"id": d["id"], "title": d["title"]} for d in rag_docs],
         "suggested_actions": suggested_actions,

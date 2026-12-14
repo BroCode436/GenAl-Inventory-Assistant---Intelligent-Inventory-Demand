@@ -270,3 +270,56 @@ def test_overstock_detection_unit_and_api(client, monkeypatch):
     chat_data = r_chat.json()
     assert chat_data["provider"] == "grounded_local"
     assert any(t["tool"] == "get_overstock_report" for t in chat_data["tool_trace"])
+
+
+def test_lightweight_router_unit_and_api(client, monkeypatch):
+    from dataclasses import replace
+    import app.assistant as assistant_mod
+    from app.assistant import classify_query_intent
+    from app.config import settings
+
+    # 1. Unit tests for classify_query_intent
+    assert classify_query_intent("hi") == "direct_greeting"
+    assert classify_query_intent("Hello there!") == "direct_greeting"
+    assert classify_query_intent("what can you do?") == "direct_help"
+    assert classify_query_intent("What is safety stock?") == "direct_concept"
+    assert classify_query_intent("Explain MOQ") == "direct_concept"
+    # Tool-requiring & ambiguous queries must NOT shortcut
+    assert classify_query_intent("Show safety stock for SKU-101") == "tool_required"
+    assert classify_query_intent("Which items are at risk?") == "tool_required"
+    assert classify_query_intent("status") == "tool_required"
+
+    # 2. API integration tests (offline local mode, zero live LLM calls)
+    monkeypatch.setattr(assistant_mod, "settings", replace(settings, llm_provider="local"))
+
+    r_hi = client.post("/api/chat", json={"message": "hi"}, headers={"X-User-Role": "viewer"})
+    assert r_hi.status_code == 200
+    d_hi = r_hi.json()
+    assert d_hi["route"] == "direct"
+    assert d_hi["provider"] == "direct_router"
+    assert d_hi["tool_trace"] == []
+
+    r_concept = client.post(
+        "/api/chat",
+        json={"message": "What is safety stock?"},
+        headers={"X-User-Role": "viewer"},
+    )
+    assert r_concept.status_code == 200
+    d_concept = r_concept.json()
+    assert d_concept["route"] == "direct"
+    assert d_concept["tool_trace"] == []
+    assert "Safety Stock" in d_concept["reply"]
+
+    # Tool-requiring query still runs tools
+    r_tool = client.post(
+        "/api/chat",
+        json={"message": "Which items are at critical risk?"},
+        headers={"X-User-Role": "planner"},
+    )
+    assert r_tool.status_code == 200
+    assert r_tool.json()["route"] == "grounded_local"
+    assert any(t["tool"] == "get_reorder_alerts" for t in r_tool.json()["tool_trace"])
+
+    # 3. Invalid inputs -> HTTP 400
+    assert client.post("/api/chat", json={"message": "   "}).status_code == 400
+    assert client.post("/api/chat", json={"message": "x" * 2001}).status_code == 400

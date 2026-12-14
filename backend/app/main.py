@@ -361,6 +361,8 @@ async def chat_endpoint(
 ):
     if not payload.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
+    if len(payload.message) > 2000:
+        raise HTTPException(status_code=400, detail="Message exceeds maximum length of 2000 characters.")
     return await handle_chat_query(
         db,
         payload.message,
