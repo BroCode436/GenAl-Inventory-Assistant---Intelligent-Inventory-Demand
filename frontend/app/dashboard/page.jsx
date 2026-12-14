@@ -102,7 +102,7 @@ export default function DashboardPage() {
     try {
       const [ov, inv, pos] = await Promise.all([
         fetchOverview(horizon),
-        fetchInventory(statusFilter, 'all', horizon, warehouseFilter, searchQuery),
+        fetchInventory('all', 'all', horizon),
         fetchPurchaseOrders(),
       ]);
       setOverview(ov);
@@ -137,7 +137,21 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!authChecked) return;
     loadAll();
-  }, [authChecked, horizon, statusFilter, warehouseFilter, searchQuery]);
+  }, [authChecked, horizon]);
+
+  const filteredInventory = inventory.filter((item) => {
+    if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+    if (warehouseFilter !== 'all' && item.warehouse !== warehouseFilter) return false;
+    if (searchQuery.trim()) {
+      const q = searchQuery.trim().toLowerCase();
+      const match =
+        item.sku.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q);
+      if (!match) return false;
+    }
+    return true;
+  });
 
   useEffect(() => {
     if (!authChecked || !selectedSku) return;
@@ -548,7 +562,14 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="tabular-nums">
-                    {inventory.map((item) => (
+                    {filteredInventory.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-6 text-center text-xs text-slate-400">
+                          No SKUs match the selected filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredInventory.map((item) => (
                       <tr
                         key={item.sku}
                         onClick={() => setSelectedSku(item.sku)}
@@ -600,7 +621,8 @@ export default function DashboardPage() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -681,7 +703,8 @@ export default function DashboardPage() {
                           </div>
                         </td>
                       </tr>
-                    ))}
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
