@@ -278,3 +278,45 @@ def get_all_forecasts_summary(db: Session, horizon_days: int = 14) -> List[Dict[
         fc.pop("forecast", None)
         summaries.append(fc)
     return summaries
+
+
+def detect_overstock(
+    db: Session,
+    threshold_days: int = 90,
+    horizon_days: int = 14,
+) -> Dict[str, Any]:
+    """Detect SKUs whose days of supply meet or exceed threshold_days."""
+    if not isinstance(threshold_days, int) or isinstance(threshold_days, bool):
+        raise ValueError("threshold_days must be an integer.")
+    if threshold_days < 1 or threshold_days > 3650:
+        raise ValueError("threshold_days must be between 1 and 3650.")
+    if horizon_days < 7 or horizon_days > 60:
+        raise ValueError("horizon_days must be between 7 and 60.")
+
+    summaries = get_all_forecasts_summary(db, horizon_days=horizon_days)
+    overstock_items: List[Dict[str, Any]] = []
+
+    for s in summaries:
+        if s["days_of_supply"] >= threshold_days:
+            if s["model_used"] == "fallback_baseline":
+                data_quality = "missing"
+            elif s["model_used"] == "moving_avg_fallback":
+                data_quality = "partial"
+            else:
+                data_quality = "complete"
+
+            item = dict(s)
+            item["locked_capital"] = round(s["current_stock"] * s["unit_cost"], 2)
+            item["data_quality"] = data_quality
+            overstock_items.append(item)
+
+    overstock_items.sort(key=lambda x: x["locked_capital"], reverse=True)
+    total_locked = round(sum(i["locked_capital"] for i in overstock_items), 2)
+
+    return {
+        "threshold_days": threshold_days,
+        "horizon_days": horizon_days,
+        "count": len(overstock_items),
+        "locked_capital": total_locked,
+        "items": overstock_items,
+    }

@@ -176,3 +176,150 @@ def test_multi_user_auth(client):
     )
     assert r_reg.status_code == 200
     assert r_reg.json()["role"] == "planner"
+
+
+def test_overstock_detection_unit_and_api(client, monkeypatch):
+    from datetime import date, timedelta
+    from app.config import settings
+    from app.database import Product, SalesHistory, SessionLocal
+    from app.forecasting import detect_overstock
+
+    # 1. API integration: default threshold=90 flags SKU-109 and SKU-110, excludes normal SKU-107
+    r_ok = client.get("/api/overstock?threshold_days=90")
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    skus = {item["sku"] for item in body["items"]}
+    assert {"SKU-109", "SKU-110"}.issubset(skus)
+    assert "SKU-107" not in skus
+    assert body["locked_capital"] > 0
+
+    # 2. Invalid threshold inputs -> HTTP 400 and ValueError
+    for bad in (0, -10, 3651):
+        r_bad = client.get(f"/api/overstock?threshold_days={bad}")
+        assert r_bad.status_code == 400
+        with SessionLocal() as db:
+            with pytest.raises(ValueError):
+                detect_overstock(db, threshold_days=bad)
+
+    # 3. Missing (0 rows) and partial (10 rows) demand data in unit test
+    with SessionLocal() as db:
+        db.add(
+            Product(
+                sku="SKU-MISS",
+                name="Zero History Item",
+                category="Test",
+                warehouse="WH-North",
+                unit_cost=100.0,
+                unit_price=200.0,
+                current_stock=120,
+                reorder_point=20,
+                safety_stock=10,
+                lead_time_days=5,
+                supplier_id="SUP-01",
+            )
+        )
+        db.add(
+            Product(
+                sku="SKU-PART",
+                name="Partial History Item",
+                category="Test",
+                warehouse="WH-North",
+                unit_cost=50.0,
+                unit_price=100.0,
+                current_stock=200,
+                reorder_point=20,
+                safety_stock=10,
+                lead_time_days=5,
+                supplier_id="SUP-01",
+            )
+        )
+        today = date.today()
+        for i in range(10):
+            db.add(
+                SalesHistory(
+                    sku="SKU-PART",
+                    date=today - timedelta(days=10 - i),
+                    units_sold=2,
+                    revenue=200.0,
+                    promo_flag=False,
+                )
+            )
+        db.commit()
+
+        rep = detect_overstock(db, threshold_days=90)
+        by_sku = {i["sku"]: i for i in rep["items"]}
+        assert by_sku["SKU-MISS"]["data_quality"] == "missing"
+        assert by_sku["SKU-PART"]["data_quality"] == "partial"
+
+        # Clean up fixture rows
+        db.query(SalesHistory).filter(SalesHistory.sku == "SKU-PART").delete()
+        db.query(Product).filter(Product.sku.in_(["SKU-MISS", "SKU-PART"])).delete()
+        db.commit()
+
+    # 4. Chat tool execution in offline local mode (no live LLM calls)
+    from dataclasses import replace
+    import app.assistant as assistant_mod
+
+    monkeypatch.setattr(assistant_mod, "settings", replace(settings, llm_provider="local"))
+    r_chat = client.post(
+        "/api/chat",
+        json={"message": "Show overstocked items"},
+        headers={"X-User-Role": "viewer"},
+    )
+    assert r_chat.status_code == 200
+    chat_data = r_chat.json()
+    assert chat_data["provider"] == "grounded_local"
+    assert any(t["tool"] == "get_overstock_report" for t in chat_data["tool_trace"])
+
+
+def test_lightweight_router_unit_and_api(client, monkeypatch):
+    from dataclasses import replace
+    import app.assistant as assistant_mod
+    from app.assistant import classify_query_intent
+    from app.config import settings
+
+    # 1. Unit tests for classify_query_intent
+    assert classify_query_intent("hi") == "direct_greeting"
+    assert classify_query_intent("Hello there!") == "direct_greeting"
+    assert classify_query_intent("what can you do?") == "direct_help"
+    assert classify_query_intent("What is safety stock?") == "direct_concept"
+    assert classify_query_intent("Explain MOQ") == "direct_concept"
+    # Tool-requiring & ambiguous queries must NOT shortcut
+    assert classify_query_intent("Show safety stock for SKU-101") == "tool_required"
+    assert classify_query_intent("Which items are at risk?") == "tool_required"
+    assert classify_query_intent("status") == "tool_required"
+
+    # 2. API integration tests (offline local mode, zero live LLM calls)
+    monkeypatch.setattr(assistant_mod, "settings", replace(settings, llm_provider="local"))
+
+    r_hi = client.post("/api/chat", json={"message": "hi"}, headers={"X-User-Role": "viewer"})
+    assert r_hi.status_code == 200
+    d_hi = r_hi.json()
+    assert d_hi["route"] == "direct"
+    assert d_hi["provider"] == "direct_router"
+    assert d_hi["tool_trace"] == []
+
+    r_concept = client.post(
+        "/api/chat",
+        json={"message": "What is safety stock?"},
+        headers={"X-User-Role": "viewer"},
+    )
+    assert r_concept.status_code == 200
+    d_concept = r_concept.json()
+    assert d_concept["route"] == "direct"
+    assert d_concept["tool_trace"] == []
+    assert "Safety Stock" in d_concept["reply"]
+
+    # Tool-requiring query still runs tools
+    r_tool = client.post(
+        "/api/chat",
+        json={"message": "Which items are at critical risk?"},
+        headers={"X-User-Role": "planner"},
+    )
+    assert r_tool.status_code == 200
+    assert r_tool.json()["route"] == "grounded_local"
+    assert any(t["tool"] == "get_reorder_alerts" for t in r_tool.json()["tool_trace"])
+
+    # 3. Invalid inputs -> HTTP 400
+    assert client.post("/api/chat", json={"message": "   "}).status_code == 400
+    assert client.post("/api/chat", json={"message": "x" * 2001}).status_code == 400
