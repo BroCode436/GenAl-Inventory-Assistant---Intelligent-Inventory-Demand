@@ -176,3 +176,97 @@ def test_multi_user_auth(client):
     )
     assert r_reg.status_code == 200
     assert r_reg.json()["role"] == "planner"
+
+
+def test_overstock_detection_unit_and_api(client, monkeypatch):
+    from datetime import date, timedelta
+    from app.config import settings
+    from app.database import Product, SalesHistory, SessionLocal
+    from app.forecasting import detect_overstock
+
+    # 1. API integration: default threshold=90 flags SKU-109 and SKU-110, excludes normal SKU-107
+    r_ok = client.get("/api/overstock?threshold_days=90")
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    skus = {item["sku"] for item in body["items"]}
+    assert {"SKU-109", "SKU-110"}.issubset(skus)
+    assert "SKU-107" not in skus
+    assert body["locked_capital"] > 0
+
+    # 2. Invalid threshold inputs -> HTTP 400 and ValueError
+    for bad in (0, -10, 3651):
+        r_bad = client.get(f"/api/overstock?threshold_days={bad}")
+        assert r_bad.status_code == 400
+        with SessionLocal() as db:
+            with pytest.raises(ValueError):
+                detect_overstock(db, threshold_days=bad)
+
+    # 3. Missing (0 rows) and partial (10 rows) demand data in unit test
+    with SessionLocal() as db:
+        db.add(
+            Product(
+                sku="SKU-MISS",
+                name="Zero History Item",
+                category="Test",
+                warehouse="WH-North",
+                unit_cost=100.0,
+                unit_price=200.0,
+                current_stock=120,
+                reorder_point=20,
+                safety_stock=10,
+                lead_time_days=5,
+                supplier_id="SUP-01",
+            )
+        )
+        db.add(
+            Product(
+                sku="SKU-PART",
+                name="Partial History Item",
+                category="Test",
+                warehouse="WH-North",
+                unit_cost=50.0,
+                unit_price=100.0,
+                current_stock=200,
+                reorder_point=20,
+                safety_stock=10,
+                lead_time_days=5,
+                supplier_id="SUP-01",
+            )
+        )
+        today = date.today()
+        for i in range(10):
+            db.add(
+                SalesHistory(
+                    sku="SKU-PART",
+                    date=today - timedelta(days=10 - i),
+                    units_sold=2,
+                    revenue=200.0,
+                    promo_flag=False,
+                )
+            )
+        db.commit()
+
+        rep = detect_overstock(db, threshold_days=90)
+        by_sku = {i["sku"]: i for i in rep["items"]}
+        assert by_sku["SKU-MISS"]["data_quality"] == "missing"
+        assert by_sku["SKU-PART"]["data_quality"] == "partial"
+
+        # Clean up fixture rows
+        db.query(SalesHistory).filter(SalesHistory.sku == "SKU-PART").delete()
+        db.query(Product).filter(Product.sku.in_(["SKU-MISS", "SKU-PART"])).delete()
+        db.commit()
+
+    # 4. Chat tool execution in offline local mode (no live LLM calls)
+    from dataclasses import replace
+    import app.assistant as assistant_mod
+
+    monkeypatch.setattr(assistant_mod, "settings", replace(settings, llm_provider="local"))
+    r_chat = client.post(
+        "/api/chat",
+        json={"message": "Show overstocked items"},
+        headers={"X-User-Role": "viewer"},
+    )
+    assert r_chat.status_code == 200
+    chat_data = r_chat.json()
+    assert chat_data["provider"] == "grounded_local"
+    assert any(t["tool"] == "get_overstock_report" for t in chat_data["tool_trace"])

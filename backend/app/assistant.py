@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from .config import has_permission, settings
 from .database import AuditLog, Product, PurchaseOrderDraft
-from .forecasting import forecast_product, get_all_forecasts_summary
+from .forecasting import detect_overstock, forecast_product, get_all_forecasts_summary
 from .rag import retrieve_relevant_docs
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -33,8 +33,17 @@ TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "get_overstock_report",
-            "description": "List all overstocked SKUs (>= 90 days of supply) and total locked working capital.",
-            "parameters": {"type": "object", "properties": {}, "required": []},
+            "description": "List all overstocked SKUs (days of supply >= threshold_days, default 90) and total locked working capital.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "threshold_days": {
+                        "type": "integer",
+                        "description": "Minimum days of supply to flag overstock (1 to 3650, default 90)",
+                    }
+                },
+                "required": [],
+            },
         },
     },
     {
@@ -110,10 +119,18 @@ def _execute_tool(db: Session, tool_name: str, args: Dict[str, Any], role: str) 
         return {"alerts": alerts, "count": len(alerts)}
 
     if tool_name == "get_overstock_report":
-        summaries = get_all_forecasts_summary(db, horizon_days=14)
-        overstock = [s for s in summaries if s["status"] == "overstock"]
-        total_locked = round(sum(s["current_stock"] * s["unit_cost"] for s in overstock), 2)
-        return {"overstock": overstock, "count": len(overstock), "locked_capital": total_locked}
+        raw_threshold = args.get("threshold_days", 90)
+        try:
+            threshold = int(90 if raw_threshold is None else raw_threshold)
+            report = detect_overstock(db, threshold_days=threshold, horizon_days=14)
+        except (TypeError, ValueError) as exc:
+            return {"error": str(exc)}
+        return {
+            "overstock": report["items"],
+            "count": report["count"],
+            "locked_capital": report["locked_capital"],
+            "threshold_days": report["threshold_days"],
+        }
 
     if tool_name == "get_product_forecast":
         sku = str(args.get("sku", "")).strip().upper()

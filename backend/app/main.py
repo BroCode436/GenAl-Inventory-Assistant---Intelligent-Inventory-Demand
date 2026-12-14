@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from .assistant import generate_daily_brief, generate_supplier_email, handle_chat_query
 from .config import has_permission, settings
 from .database import AuditLog, Product, PurchaseOrderDraft, SessionLocal, User, get_db, init_db
-from .forecasting import forecast_product, get_all_forecasts_summary
+from .forecasting import detect_overstock, forecast_product, get_all_forecasts_summary
 from .pipeline import hash_password, ingest_sales_csv, seed_database_if_empty, verify_password
 
 
@@ -192,6 +192,18 @@ def list_inventory(
             if q in s["sku"].lower() or q in s["name"].lower() or q in s["category"].lower()
         ]
     return {"items": summaries, "warehouses": warehouses, "categories": categories}
+
+
+@app.get("/api/overstock")
+def get_overstock(
+    threshold_days: int = Query(default=90),
+    horizon_days: int = Query(default=14, ge=7, le=60),
+    db: Session = Depends(get_db),
+):
+    try:
+        return detect_overstock(db, threshold_days=threshold_days, horizon_days=horizon_days)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 @app.get("/api/brief")
