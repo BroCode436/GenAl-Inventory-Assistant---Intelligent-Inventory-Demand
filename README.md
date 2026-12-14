@@ -1,3 +1,9 @@
+# Report Link
+https://docs.google.com/document/d/19mZ4gMbBdiq4iyXdii9qlPMgC7BU3I6O/edit?usp=sharing&ouid=102289648158407921834&rtpof=true&sd=true
+
+# Demo Video
+https://drive.google.com/file/d/1Nu-RCGaLrKoNuVhpAJCobKV4q93kKiYM/view?usp=sharing
+
 # GenAI Inventory Assistant — Intelligent Inventory & Demand Planning
 
 An end-to-end MVP built from the **CA-2 Presentation & Viva** architecture (Team 14):
